@@ -16,3 +16,4 @@ spidev
 # "Failed to add edge detection" on current kernels (6.x), so the screen buttons did not work.
 rpi-lgpio
 requests
+paho-mqtt==2.1.0

@@ -35,7 +35,7 @@ autostart=false
 [program:pirowflo_S4_Monitor_Bluetooth_only]
 user=#USER#
 command=#PYTHON3# #REPO_DIR#/src/waterrowerthreads.py -i s4 -b
-autostart=false
+autostart=true
 
 [program:pirowflo_S4_Monitor_AntPlus_only]
 user=#USER#

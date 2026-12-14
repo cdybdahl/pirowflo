@@ -34,6 +34,7 @@ from adapters.ant import waterrowerant
 from adapters.smartrow import smartrowtobleant
 from adapters.ftms import ftmstobleant
 from adapters.livestatus import LatestDeque, LiveStatus
+from adapters.mqtt import mqttpublisher
 import pathlib
 import signal
 import sys
@@ -134,11 +135,14 @@ def main(args=None):
     outputs = [name for name, on in (("BLE", args.blue), ("ANT+", args.antfe)) if on]
     live = LiveStatus([ble_q, ant_q], args.interface, outputs)
     live.start()
+    mqtt = mqttpublisher.start([ble_q, ant_q], args.interface)  # only with src/mqtt.conf
 
     try:
         return wait_for_threads(threads, grace)
     finally:
         live.stop()
+        if mqtt:
+            mqtt.stop()
         if args.interface in ("sr", "ftms"):
             release_rower()
 
