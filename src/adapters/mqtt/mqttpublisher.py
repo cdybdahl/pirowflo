@@ -16,6 +16,7 @@ Topics (prefix "pirowflo"):
   pirowflo/status    online / offline (the broker sends offline if the Pi drops off)
   pirowflo/state     the live values as JSON: about every second while rowing, every 30 s otherwise
   pirowflo/last_row  the row just finished, as JSON, kept on the broker (retained)
+  pirowflo/cmd       commands in: "end_row" finishes the row under way now, without the wait
 
 The rower's totals (strokes, distance, calories) run on from the program's start, so a row is the
 difference between its first and last stroke. A row starts at the first new stroke and is over when
@@ -115,6 +116,7 @@ class MqttPublisher(threading.Thread):
         self.node = "pirowflo_" + socket.gethostname().replace("-", "_")
         self.client = None
         self.connected = False
+        self.end_now = threading.Event()   # "end_row" came in: finish the row at the next tick
 
     # ── the connection ──
     def connect(self):
@@ -124,6 +126,7 @@ class MqttPublisher(threading.Thread):
             c.username_pw_set(self.conf["username"], self.conf["password"])
         c.will_set(PREFIX + "/status", "offline", qos=1, retain=True)
         c.on_connect = self.on_connect
+        c.on_message = self.on_message
         c.on_disconnect = lambda *a: setattr(self, "connected", False)
         c.reconnect_delay_set(2, 60)
         c.connect_async(self.conf["host"], self.conf["port"], keepalive=60)
@@ -138,6 +141,12 @@ class MqttPublisher(threading.Thread):
         logger.info("MQTT connected to %s", self.conf["host"])
         self.discovery()
         client.publish(PREFIX + "/status", "online", qos=1, retain=True)
+        client.subscribe(PREFIX + "/cmd", qos=1)
+
+    def on_message(self, client, userdata, msg):
+        if msg.payload.decode(errors="ignore").strip() == "end_row":
+            logger.info("end_row asked for")
+            self.end_now.set()
 
     def pub(self, topic, payload, retain=False):
         if self.client and self.connected:
@@ -195,12 +204,14 @@ class MqttPublisher(threading.Thread):
                     row.add(v, now, True)
                 elif row is not None:
                     row.add(v, now, False)
-                    if now - row.last_stroke > ROW_END_S:
-                        s = row.summary()
-                        if s["strokes"] >= MIN_STROKES:
-                            logger.info("Row finished: %s", s)
-                            self.pub(PREFIX + "/last_row", s, retain=True)
-                        row = None
+                ending = self.end_now.is_set()
+                self.end_now.clear()
+                if row is not None and (ending or now - row.last_stroke > ROW_END_S):
+                    s = row.summary()
+                    if s["strokes"] >= MIN_STROKES:
+                        logger.info("Row finished%s: %s", " (asked)" if ending else "", s)
+                        self.pub(PREFIX + "/last_row", s, retain=True)
+                    row = None
                 prev = v
                 rowing = row is not None and now - row.last_stroke <= ROWING_S
                 state = dict(v, rowing=rowing, in_row=row is not None,
